@@ -16,6 +16,7 @@ test = ["pytest>=7"]
 
 [project.scripts]
 zergrush = "zergrush.cli:main"
+zergrush-mcp = "zergrush.mcp:main"
 
 [tool.setuptools]
 packages = ["zergrush"]

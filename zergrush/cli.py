@@ -1,4 +1,4 @@
-"""Command line: ``zergrush run`` and ``zergrush report``."""
+"""Command line: ``zergrush run``, ``zergrush report`` and ``zergrush mcp``."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import json
 import sys
 from pathlib import Path
 
+from zergrush import mcp
 from zergrush.config import RecipeError, load_recipe
 from zergrush.report import build_report
 from zergrush.run import run_recipe
@@ -68,6 +69,10 @@ def main(argv: list[str] | None = None) -> int:
     rep.add_argument("--top", type=int, default=20, help="clusters to show (default 20)")
     rep.add_argument("--write", action="store_true", help="also write report.md into the run directory")
     rep.set_defaults(func=_cmd_report)
+
+    m = sub.add_parser("mcp", help="serve the swarm as MCP tools over stdio")
+    mcp.add_arguments(m)
+    m.set_defaults(func=mcp.serve_args)
 
     args = p.parse_args(argv)
     return args.func(args)
