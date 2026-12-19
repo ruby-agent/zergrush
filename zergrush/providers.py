@@ -237,6 +237,12 @@ class FakeProvider:
     It recognises the stage from the prompt and answers in the JSON shape that
     stage asks for, so a whole run can execute with no network. Ideas are
     drawn from a small vocabulary so clusters form naturally.
+
+    As a matcher it says ``full`` when the target text appears in the idea,
+    ``partial`` when they share a word of five letters or more, else ``none``.
+    A judge whose family name has an even number of letters is strict: it
+    downgrades ``full`` to ``partial`` for combined (cross) ideas, so two judges
+    disagree on those.
     """
 
     THEMES = ["shared checklist", "weekly digest", "pairing hour", "small bot", "quiet audit"]
@@ -253,7 +259,9 @@ class FakeProvider:
         if spec.name in self.fail_models:
             raise ProviderError(f"fake failure for {spec.name}")
         seed = sum(map(ord, spec.name + prompt)) % 997
-        if "STAGE: spread" in prompt:
+        if "STAGE: match" in prompt:
+            text = json.dumps({"matches": _fake_matches(spec, prompt)})
+        elif "STAGE: spread" in prompt:
             n = _int_after(prompt, "exactly", 3)
             ideas = [
                 {"text": f"{self.THEMES[(seed + i) % len(self.THEMES)]}: idea from {spec.family} #{i}"}
@@ -290,6 +298,28 @@ class FakeProvider:
             text = f"fake answer from {spec.name}"
         tokens_in = max(1, len(system + prompt) // 4)
         return Completion(text, tokens_in, max(1, len(text) // 4), "end_turn")
+
+
+def _fake_matches(spec: ModelSpec, prompt: str) -> list[dict[str, Any]]:
+    head, _, ideas_part = prompt.partition("\nIDEAS:\n")
+    targets_part = head.partition("\nTARGETS:\n")[2]
+    targets = [(tid, re.sub(r" \(notes: .*\)$", "", body).lower())
+               for tid, body in re.findall(r"^\[([^\]]+)\] (.*)$", targets_part, re.M)]
+    strict = len(spec.family) % 2 == 0
+    out = []
+    for iid, body in re.findall(r"^\[(I\d+)\] (.*)$", ideas_part, re.M):
+        low = body.lower()
+        words = set(re.findall(r"[a-z]{5,}", low))
+        verdicts = {}
+        for tid, ttext in targets:
+            if ttext in low:
+                verdicts[tid] = "partial" if strict and "combined" in low else "full"
+            elif words & set(re.findall(r"[a-z]{5,}", ttext)):
+                verdicts[tid] = "partial"
+            else:
+                verdicts[tid] = "none"
+        out.append({"id": iid, "targets": verdicts})
+    return out
 
 
 def _int_after(text: str, word: str, default: int) -> int:
