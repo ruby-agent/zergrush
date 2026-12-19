@@ -1,0 +1,58 @@
+# Models file for `zergrush mcp`: the models a run may use, plus default stages
+# and budget. The task, context and angles come from the agent calling zerg_start.
+#   zergrush mcp --runs-dir ~/zerg-runs --models models.yaml
+# Keys are read from the environment variables named in key_env.
+# Try it offline first with --dry-run (every model becomes the fake provider).
+
+models:
+  # Anthropic Messages API
+  - name: claude-sonnet
+    family: claude
+    api: anthropic
+    model: claude-sonnet-5-5
+    key_env: ANTHROPIC_API_KEY
+    price_in: 2.0
+    price_out: 10.0
+    max_tokens: 1500
+  - name: claude-haiku
+    family: claude
+    api: anthropic
+    model: claude-haiku-5-5
+    key_env: ANTHROPIC_API_KEY
+    price_in: 0.10
+    price_out: 0.50
+    max_tokens: 1500
+  # OpenAI Responses API (fill in the model id you use)
+  - name: gpt
+    family: gpt
+    api: openai-responses
+    model: gpt-5-mini
+    key_env: OPENAI_API_KEY
+    price_in: 0.25
+    price_out: 2.0
+    max_tokens: 1500
+  # Any OpenAI-compatible chat/completions endpoint, e.g. OpenRouter or your own router
+  - name: deepseek
+    family: deepseek
+    api: openai-chat
+    model: deepseek/deepseek-chat
+    base_url: https://openrouter.ai/api/v1
+    key_env: OPENROUTER_API_KEY
+    price_in: 0.30
+    price_out: 1.20
+    max_tokens: 1500
+
+# Optional. Same keys as in a recipe. Stage model references that are not part
+# of a run (zerg_start with a subset of models) fall back to the first model.
+stages:
+  spread: {teams: 1, ideas_per_call: 3}
+  cross: {workers: 4, combos: 5}
+  judge: {critics_per_idea: 2, batch_size: 25}
+  cluster: {model: claude-sonnet}
+  merge: {model: claude-sonnet, top_k: 10}
+
+# Optional. zerg_start's max_usd overrides max_usd for one run.
+budget:
+  max_usd: 1.00
+  max_concurrency: 4        # per model
+  max_total_concurrency: 8  # across all models

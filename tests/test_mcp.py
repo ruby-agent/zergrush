@@ -243,3 +243,10 @@ def test_notifications_get_no_response(tmp_path):
     assert s.handle({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 1}}) is None
     assert s.handle({"jsonrpc": "2.0", "method": "unknown/notification"}) is None
     assert s.handle({"id": 1, "method": "ping"})["error"]["code"] == -32600
+
+
+def test_example_models_file_loads(tmp_path):
+    s = ZergServer(tmp_path / "runs", ROOT / "examples" / "models.example.yaml", dry_run=True)
+    assert len({m["family"] for m in s.models_file["models"]}) >= 3
+    run_id = call(s, "zerg_start", task="t", angles=["a"], models=["gpt", "deepseek"])["structuredContent"]["run_id"]
+    assert wait(s, run_id)["status"] == "done"
