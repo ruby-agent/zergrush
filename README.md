@@ -97,6 +97,40 @@ Set a stage to `false` to skip it. Reasoning models spend part of `max_tokens` o
 - `pool.jsonl`: every idea with its author, angle and, for combinations, its sources
 - `scores.json`, `clusters.json`, `final.md`, `summary.json`, `report.md`, and a copy of the recipe
 
+## MCP
+
+`zergrush mcp` serves the swarm to an agent over stdio, so the agent can hand an open question to many different models in the middle of its own work. The models, default stages and budget come from a models file ([examples/models.example.yaml](examples/models.example.yaml)); the agent supplies the task, the context and, if it likes, the angles. Without angles, the first model proposes six.
+
+```sh
+zergrush mcp --runs-dir ~/zerg-runs --models models.yaml            # or: zergrush-mcp ...
+zergrush mcp --runs-dir ~/zerg-runs --models models.yaml --dry-run  # offline, fake provider
+```
+
+Claude Code:
+
+```sh
+claude mcp add zergrush -- zergrush mcp --runs-dir ~/zerg-runs --models ~/zerg/models.yaml
+```
+
+Codex, in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.zergrush]
+command = "zergrush"
+args = ["mcp", "--runs-dir", "/home/you/zerg-runs", "--models", "/home/you/zerg/models.yaml"]
+```
+
+The server reads API keys from the environment variables named in `key_env`, so they have to be set where the agent starts it.
+
+A run takes minutes, so the tools don't block:
+
+- `zerg_start`: task, context, angles, models (a subset of the models file), max_usd, or `recipe_path` to run an existing recipe. Returns a `run_id` at once.
+- `zerg_status`: current stage, calls, cost, errors, and whether it is done.
+- `zerg_result`: the final answer, the top clusters table and the cost.
+- `zerg_list`: recent runs in the runs directory.
+
+Runs land in `--runs-dir` like any other run, so `zergrush report` works on them too.
+
 ## License
 
 MIT
