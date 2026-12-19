@@ -1,0 +1,13 @@
+# Truth for a backtest of examples/ideas.yaml: what actually happened after the
+# cut-off date, one target per initiative. Only the matcher judges of the match
+# stage ever see this file; the workers never do.
+#   zergrush run examples/ideas.yaml --truth examples/truth.example.yaml --out runs/ --dry-run
+targets:
+  - id: T1
+    text: "A group of students starts a homework hour in the meeting room right after school."
+    notes: "Started by the students themselves; one volunteer opens the room."
+  - id: T2
+    text: "The café owner sends late customers over to the library when she closes at 17:00."
+  - id: T3
+    text: "A retired volunteer teaches chess to teenagers online and invites them to play in person."
+    notes: "A version that only moves the chess club online is partial."
