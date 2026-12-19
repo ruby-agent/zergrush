@@ -7,6 +7,8 @@ and the per-model concurrency limit and writes one JSONL record per call.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import contextlib
 import hashlib
 import json
 import random
@@ -60,6 +62,8 @@ class Swarm:
         self.sems = {
             m.name: asyncio.Semaphore(m.max_concurrency or recipe.budget.max_concurrency) for m in recipe.models
         }
+        tot = recipe.budget.max_total_concurrency
+        self.total_sem = asyncio.Semaphore(tot) if tot else None
         self.rng = random.Random(recipe.seed)
         self.pool: list[Idea] = []
         self.scores: dict[str, list[dict[str, Any]]] = {}
@@ -72,6 +76,10 @@ class Swarm:
     # ------------------------------------------------------------- calls
 
     async def call(self, stage: str, worker_id: str, spec: ModelSpec, prompt: str, angle: str = "") -> CallResult:
+        mt = {"judge": self.recipe.judge.max_tokens, "cluster": self.recipe.cluster.max_tokens,
+              "merge": self.recipe.merge.max_tokens}.get(stage)
+        if mt:
+            spec = dataclasses.replace(spec, max_tokens=max(mt, spec.max_tokens))
         system = SYSTEM
         rec: dict[str, Any] = {
             "run_id": self.run_id,
@@ -90,7 +98,7 @@ class Swarm:
         }
         if self.recipe.log_prompts:
             rec["prompt"] = prompt
-        async with self.sems[spec.name]:
+        async with self.sems[spec.name], (self.total_sem or contextlib.nullcontext()):
             est = self.ledger.estimate(spec, system + prompt)
             if not self.ledger.try_reserve(est):
                 rec["error"] = f"budget: {self.ledger.reason}"

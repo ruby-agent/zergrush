@@ -86,6 +86,7 @@ class StageJudge:
     enabled: bool = True
     critics_per_idea: int = 2
     batch_size: int = 25
+    max_tokens: int = 4000  # per call; overrides the model's max_tokens
     models: list[str] = field(default_factory=list)
 
 
@@ -93,11 +94,13 @@ class StageJudge:
 class StageCluster:
     enabled: bool = True
     model: str = ""  # empty = first model
+    max_tokens: int = 12000  # the whole pool's grouping comes back in one answer
 
 
 @dataclass
 class StageMerge:
     enabled: bool = True
+    max_tokens: int = 6000
     model: str = ""
     top_k: int = 10  # clusters shown to the merger
 
@@ -107,6 +110,7 @@ class Budget:
     max_usd: float | None = None
     max_calls: int | None = None
     max_concurrency: int = 4  # per model, unless the model overrides it
+    max_total_concurrency: int | None = None  # across all models (e.g. a router's per-key limit)
 
 
 @dataclass
