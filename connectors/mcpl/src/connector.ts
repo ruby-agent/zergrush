@@ -8,7 +8,7 @@ import type {
   FeatureSetDeclaration05, FeatureSetMap, FeatureSetWireEntry, Grant,
   InitializeCapabilities05, McplInitializeResult05,
 } from './mcpl05.js';
-import { endText, firstLine, startedText, TOP_CLUSTERS, type EndStatus, type RunEnd } from './summary.js';
+import { endText, firstLine, startedText, TOP_CLUSTERS, type BacktestBrief, type EndStatus, type RunEnd } from './summary.js';
 import { ZergChild, type ToolResult } from './zerg.js';
 
 export interface Options {
@@ -336,6 +336,7 @@ export class ZergConnector {
       clusterCount: Number(st.clusters ?? 0), errors: Number(st.errors ?? 0) || undefined,
       error: typeof st.error === 'string' ? st.error : undefined,
       budgetReason: typeof st.budget_reason === 'string' && st.budget_reason ? st.budget_reason : undefined,
+      backtest: asBacktest(st.backtest),
     };
     if (existsSync(join(w.dir, 'summary.json'))) {
       try {
@@ -439,6 +440,14 @@ export class ZergConnector {
 }
 
 // ------------------------------------------------------------------ helpers
+
+function asBacktest(v: unknown): BacktestBrief | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const b = v as Record<string, unknown>;
+  const n = (k: string) => (typeof b[k] === 'number' ? (b[k] as number) : NaN);
+  const out = { targets: n('targets'), found_full: n('found_full'), found_partial: n('found_partial'), not_found: n('not_found') };
+  return Object.values(out).every(Number.isFinite) ? out : undefined;
+}
 
 function emptyEnd(w: Watched): RunEnd {
   return { runId: w.runId, status: 'failed', task: w.task, cost: 0, calls: 0, ideas: 0, clusterCount: 0, clusters: [], final: '' };

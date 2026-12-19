@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 import { FULL_POLICY, TOOLS_ONLY, Workspace, connectorWithHost, sleep, until, type Host, type Incoming } from './harness.js';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { endText, FINAL_CHARS } from '../src/summary.js';
 
 const workspaces: Workspace[] = [];
@@ -185,5 +187,30 @@ describe('zergrush-mcpl', () => {
     assert.ok(text.includes('x'.repeat(FINAL_CHARS) + '…'));
     assert.ok(!text.includes('x'.repeat(FINAL_CHARS + 1)));
     assert.match(text, /run_id r1\. Call zerg_result/);
+    assert.doesNotMatch(text, /Backtest/);
+  });
+
+  it('summary text adds one backtest line when the run had a truth file', () => {
+    const text = endText({
+      runId: 'r2', status: 'done', task: 't', cost: 0.1, calls: 5, ideas: 9, clusterCount: 3, clusters: [], final: '',
+      backtest: { targets: 4, found_full: 1, found_partial: 3, not_found: 1 },
+    });
+    assert.match(text, /clusters\.\nBacktest: recall 1\/4 full \(25%\), 3\/4 partial \(75%\); 1 target never found\.\n/);
+    assert.equal(text.match(/Backtest/g)!.length, 1);
+  });
+
+  it('passes truth_path through and pushes the backtest line with the end', async () => {
+    const ws = workspace();
+    const truth = join(ws.dir, 'truth.yaml');
+    writeFileSync(truth, 'targets:\n  - {id: T1, text: shared checklist}\n  - {id: T2, text: a quarterly offsite}\n');
+    const h = await host(ws);
+    const tools = ((await h.request('tools/list', {})) as any).tools;
+    assert.ok(tools.find((t: any) => t.name === 'zerg_start').inputSchema.properties.truth_path);
+    const started = await h.tool('zerg_start', { task: 'Backtest me.', angles: ['a1', 'a2'], truth_path: truth });
+    assert.ok(!started.isError, started.content[0]!.text);
+    assert.equal(started.structuredContent.backtest_targets, 2);
+    const end: Incoming = await until('end push', () => ends(h)[0], 60_000);
+    assert.match(end.content[0]!.text, /\nBacktest: recall 1\/2 full \(50%\), 1\/2 partial \(50%\); 1 target never found\.\n/);
+    await h.close();
   });
 });

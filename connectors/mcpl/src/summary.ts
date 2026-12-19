@@ -5,6 +5,12 @@ export interface ClusterRow {
   rank_score?: number; critic_mean?: number | null;
 }
 
+/** The backtest numbers zerg_status reports for a run with a truth file. */
+export interface BacktestBrief {
+  targets: number; found_full: number; found_partial: number; not_found: number;
+  recall_full?: number; recall_partial?: number;
+}
+
 export type EndStatus = 'done' | 'stopped_by_budget' | 'failed' | 'interrupted';
 
 export interface RunEnd {
@@ -20,6 +26,7 @@ export interface RunEnd {
   error?: string;
   budgetReason?: string;
   errors?: number;
+  backtest?: BacktestBrief;
 }
 
 export const FINAL_CHARS = 1500;
@@ -46,12 +53,22 @@ const STATUS_WORDS: Record<EndStatus, string> = {
   interrupted: 'interrupted',
 };
 
+const pct = (n: number, of: number) => (of ? ` (${Math.round((100 * n) / of)}%)` : '');
+
+/** One line: recall (full/partial) and how many targets nobody found. */
+export function backtestLine(b: BacktestBrief): string {
+  const never = `${b.not_found} target${b.not_found === 1 ? '' : 's'} never found`;
+  return `Backtest: recall ${b.found_full}/${b.targets} full${pct(b.found_full, b.targets)}, `
+    + `${b.found_partial}/${b.targets} partial${pct(b.found_partial, b.targets)}; ${never}.`;
+}
+
 export function endText(e: RunEnd): string {
   const out: string[] = [];
   out.push(`zergrush run ${STATUS_WORDS[e.status]}: ${firstLine(e.task) || '(recipe)'}`);
   let stats = `${usd(e.cost)}, ${e.calls} calls, ${e.ideas} ideas, ${e.clusterCount} clusters`;
   if (e.errors) stats += `, ${e.errors} failed calls`;
   out.push(stats + '.');
+  if (e.backtest) out.push(backtestLine(e.backtest));
   if (e.budgetReason) out.push(`Budget: ${e.budgetReason}`);
   if (e.error) out.push(`Error: ${e.error}`);
   if (e.clusters.length) {
