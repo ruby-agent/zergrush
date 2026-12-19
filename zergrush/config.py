@@ -138,15 +138,20 @@ class Recipe:
 def _build(cls, data: Any, where: str):
     if data is None:
         return cls()
-    if data is False:
+    if data is False and "enabled" in cls.__dataclass_fields__:
         return cls(enabled=False)
     if not isinstance(data, dict):
         raise RecipeError(f"{where}: expected a mapping")
+    if "models" in data and isinstance(data["models"], str):
+        data = {**data, "models": [data["models"]]}
     known = set(cls.__dataclass_fields__)
     unknown = set(data) - known
     if unknown:
         raise RecipeError(f"{where}: unknown keys {sorted(unknown)}")
-    return cls(**data)
+    try:
+        return cls(**data)
+    except TypeError as e:
+        raise RecipeError(f"{where}: {e}") from None
 
 
 def parse_recipe(data: dict[str, Any]) -> Recipe:
