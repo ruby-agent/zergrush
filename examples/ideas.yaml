@@ -20,9 +20,9 @@ angles:
   - "You are a 15-year-old who has never been inside the library."
   - "You are the retired volunteer who has run the chess club for ten years."
   - "Find the cheapest path: nothing that costs more than a few euros."
-  - "Assume something everyone in town quietly resents and nobody talks about."
-  - "Think like an air traffic controller: flows, slots and handovers."
-  - "It is ten days before the winter holidays."
+  - "Assume the obvious solution was already tried last year and failed."
+  - "Think like a bus-route planner: timing, transfers and the last bus home."
+  - "It is the first rainy week of autumn."
 
 models:
   # Anthropic Messages API
