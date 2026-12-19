@@ -96,6 +96,33 @@ Set a stage to `false` to skip it. Reasoning models spend part of `max_tokens` o
 - `calls.jsonl`: every call with stage, worker, model, family, angle, prompt hash, text, tokens, cost, latency and error (and the prompt unless `log_prompts: false`)
 - `pool.jsonl`: every idea with its author, angle and, for combinations, its sources
 - `scores.json`, `clusters.json`, `final.md`, `summary.json`, `report.md`, and a copy of the recipe
+- `backtest.json` for a backtest (below)
+
+## Backtest
+
+To find out whether a recipe would have found what really happened, cut the context off at a date, write down what happened after it in a truth file, and run with it:
+
+```sh
+zergrush run recipe.yaml --truth truth.yaml --out runs/     # or truth: truth.yaml in the recipe
+```
+
+```yaml
+targets:
+  - id: T1
+    text: "A group of students starts a homework hour in the meeting room right after school."
+    notes: "Started by the students themselves."   # optional, for the judges
+```
+
+See [examples/truth.example.yaml](examples/truth.example.yaml). The workers never see the truth file. After clustering, a `match` stage sends the pool, in batches, to blind matcher judges from different families (the first model of each family, two by default), each with every target. A judge says, per idea and target, full, partial or none. An idea fully matches a target when every judge says full, and partially when at least one says full or partial.
+
+```yaml
+stages:
+  match: {judges: 2, batch_size: 30, models: [], max_tokens: 6000}
+```
+
+The report gets a Backtest section: per target, whether it was found and at what level, by which models, families and angles, at which stage, and in which cluster at which rank position; recall at full and partial over the whole pool and within the top 5 and top 10 clusters; the targets nobody found; and how often the judges agreed. `backtest.json` has all of it, including every idea that matched and every disagreement.
+
+Recall within the top clusters is the number to watch: it tells you whether ranking by size × source diversity puts the truth where a reader would look.
 
 ## MCP
 
@@ -124,7 +151,7 @@ The server reads API keys from the environment variables named in `key_env`, so 
 
 A run takes minutes, so the tools don't block:
 
-- `zerg_start`: task, context, angles, models (a subset of the models file), max_usd, or `recipe_path` to run an existing recipe. Returns a `run_id` at once.
+- `zerg_start`: task, context, angles, models (a subset of the models file), max_usd, or `recipe_path` to run an existing recipe, and `truth_path` for a backtest. Returns a `run_id` at once.
 - `zerg_status`: current stage, calls, cost, errors, and whether it is done.
 - `zerg_result`: the final answer, the top clusters table and the cost.
 - `zerg_list`: recent runs in the runs directory.
@@ -136,7 +163,7 @@ Runs land in `--runs-dir` like any other run, so `zergrush report` works on them
 With plain MCP the agent has to remember to poll, and a result that lands while it is idle waits until someone asks. [connectors/mcpl](connectors/mcpl) is an MCPL server that serves the same four tools and pushes each run's result back to the agent that started it, as a message on a `zerg:runs` channel:
 
 - when a run starts, a short note tagged `chat:ambient`, which doesn't wake anyone;
-- when it ends (done, stopped by budget, or failed), the status, the task, cost and calls, the top five clusters, the start of the final answer and the `run_id` for `zerg_result`, tagged `chat:addressed` and `surface:turn`, with `{runId, status, cost, ideas, clusters}` as metadata.
+- when it ends (done, stopped by budget, or failed), the status, the task, cost and calls, for a backtest the recall (full and partial) and the number of targets never found, the top five clusters, the start of the final answer and the `run_id` for `zerg_result`, tagged `chat:addressed` and `surface:turn`, with `{runId, status, cost, ideas, clusters}` as metadata.
 
 Each run's end is pushed exactly once. If the host can't take it at that moment, it waits and goes out as soon as the host can; an end that never got out before the connector stopped goes out the next time it starts on the same runs directory.
 
