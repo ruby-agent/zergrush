@@ -121,6 +121,12 @@ def build_report(run_dir: str | Path, top: int = 20) -> str:
         out.append(f"| {_cell(_short(angle, 80))} | {len(ids)} | {sum(1 for i in ids if i in top_members)} |")
     out.append("")
 
+    bt_path = d / "backtest.json"
+    if bt_path.exists():
+        out += backtest_section(json.loads(bt_path.read_text(encoding="utf-8")))
+    elif summary.get("truth_path"):
+        out += ["## Backtest", "", "_The match stage did not run (see Notes), so there is no backtest._", ""]
+
     if summary.get("stages_skipped"):
         out += ["## Notes", ""]
         for k, v in summary["stages_skipped"].items():
@@ -129,3 +135,61 @@ def build_report(run_dir: str | Path, top: int = 20) -> str:
 
     out += ["## Final answer", "", final.strip() or "_No final answer (merge did not run)._", ""]
     return "\n".join(out)
+
+
+def _pct(n: int, of: int) -> str:
+    return f"{n}/{of} ({100 * n / of:.0f}%)" if of else "–"
+
+
+def backtest_section(bt: dict[str, Any]) -> list[str]:
+    judges = ", ".join(f"{j['model']} ({j['family']})" for j in bt.get("judges", []))
+    out = [
+        "## Backtest",
+        "",
+        f"Blind matcher judges: {judges or '–'}. Full means every judge said full; partial means at least one "
+        "said full or partial. Who, where and at which stage are taken from the ideas at the target's best level.",
+        "",
+        "| target | found | full / partial ideas | models | families | angles | stage | cluster (rank) |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for t in bt["targets"]:
+        cluster = f"{t['cluster']} (#{t['cluster_rank']})" if t.get("cluster") else "–"
+        out.append(
+            "| "
+            + " | ".join(
+                _cell(x)
+                for x in (
+                    f"**{t['id']}** {_short(t['text'], 60)}",
+                    t["found"],
+                    f"{t['full_ideas']} / {t['partial_ideas']}",
+                    ", ".join(t["models"]) or "–",
+                    ", ".join(t["families"]) or "–",
+                    "; ".join(_short(a, 40) for a in t["angles"]) or "–",
+                    ", ".join(t["stages"]) or "–",
+                    cluster,
+                )
+            )
+            + " |"
+        )
+    out += ["", "| recall | full | partial |", "|---|---|---|"]
+    for key, r in bt["recall"].items():
+        label = "whole pool" if key == "all" else f"top {key[3:]} clusters"
+        out.append(f"| {label} | {_pct(r['full'], r['of'])} | {_pct(r['partial'], r['of'])} |")
+    out += ["", "Targets nobody found:", ""]
+    by_id = {t["id"]: t for t in bt["targets"]}
+    out += [f"- **{i}** {_short(by_id[i]['text'], 100)}" for i in bt["not_found"]] or ["- none"]
+    a = bt["agreement"]
+    out.append("")
+    if a.get("rate") is not None:
+        line = f"Judge agreement: {100 * a['rate']:.0f}% of {a['pairs']} idea × target pairs"
+        if a.get("rate_with_match") is not None:
+            line += (f", {100 * a['rate_with_match']:.0f}% of the {a['pairs_with_match']} pairs "
+                     "where some judge saw a match")
+        out.append(line + f"; {len(bt.get('disagreements', []))} disagreements in backtest.json.")
+    else:
+        out.append("Judge agreement: – (no idea was seen by two judges).")
+    b = bt.get("batches") or {}
+    if b.get("failed"):
+        out.append(f"\n{b['failed']} of {b['failed'] + b['ok']} matcher batches failed.")
+    out.append("")
+    return out

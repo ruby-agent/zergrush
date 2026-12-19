@@ -16,7 +16,7 @@ from zergrush.run import run_recipe
 
 def _cmd_run(args: argparse.Namespace) -> int:
     try:
-        recipe = load_recipe(args.recipe)
+        recipe = load_recipe(args.recipe, truth=args.truth)
     except (OSError, RecipeError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -37,6 +37,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
         f"calls={summary['calls']} cost=${summary['cost_usd']:.4f}"
         + (f"  STOPPED: {summary['budget_reason']}" if summary["stopped_by_budget"] else "")
     )
+    bt = summary.get("backtest")
+    if bt:
+        print(
+            f"  backtest: recall full={bt['found_full']}/{bt['targets']} partial={bt['found_partial']}/{bt['targets']}"
+            f"  never found={bt['not_found']}"
+        )
     return 0
 
 
@@ -62,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--dry-run", action="store_true", help="use the offline fake provider for every model")
     r.add_argument("--max-usd", type=float, help="override budget.max_usd")
     r.add_argument("--max-calls", type=int, help="override budget.max_calls")
+    r.add_argument("--truth", help="truth YAML (targets) for a backtest; overrides the recipe's truth key")
     r.set_defaults(func=_cmd_run)
 
     rep = sub.add_parser("report", help="print a markdown report for a run directory")
