@@ -2,6 +2,10 @@
 
 A recipe is one YAML file: the task, the angles, the models and the stages.
 Everything has a default except ``task``, ``angles`` and ``models``.
+
+A truth file (``truth:`` in the recipe, or ``--truth``) turns a run into a
+backtest. Its targets are only ever shown to the matcher judges of the
+``match`` stage, never to a worker.
 """
 
 from __future__ import annotations
@@ -106,6 +110,27 @@ class StageMerge:
 
 
 @dataclass
+class StageMatch:
+    """Backtest only: blind judges from different families match pool ideas to the truth targets."""
+
+    enabled: bool = True
+    judges: int = 2  # one model per family, at least two families
+    batch_size: int = 30  # ideas per call; every call sees all targets
+    models: list[str] = field(default_factory=list)  # candidates; empty = all models
+    max_tokens: int = 6000
+
+
+@dataclass
+class Target:
+    id: str
+    text: str
+    notes: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return dict(self.__dict__)
+
+
+@dataclass
 class Budget:
     max_usd: float | None = None
     max_calls: int | None = None
@@ -125,9 +150,12 @@ class Recipe:
     judge: StageJudge = field(default_factory=StageJudge)
     cluster: StageCluster = field(default_factory=StageCluster)
     merge: StageMerge = field(default_factory=StageMerge)
+    match: StageMatch = field(default_factory=StageMatch)
     budget: Budget = field(default_factory=Budget)
     log_prompts: bool = True
     seed: int = 0
+    truth_path: str = ""  # backtest truth file; empty = no backtest
+    targets: list[Target] = field(default_factory=list)  # loaded from truth_path; for the matcher only
 
     def model(self, name: str) -> ModelSpec:
         for m in self.models:
@@ -158,11 +186,78 @@ def _build(cls, data: Any, where: str):
         raise RecipeError(f"{where}: {e}") from None
 
 
-def parse_recipe(data: dict[str, Any], require_angles: bool = True) -> Recipe:
+def parse_truth(data: Any, where: str = "truth") -> list[Target]:
+    """Validate a truth mapping: ``targets: [{id, text, notes?}]``."""
+    if not isinstance(data, dict) or not isinstance(data.get("targets"), list) or not data["targets"]:
+        raise RecipeError(f"{where}: expected a mapping with a non-empty 'targets' list")
+    unknown = set(data) - {"targets"}
+    if unknown:
+        raise RecipeError(f"{where}: unknown keys {sorted(unknown)}")
+    targets = []
+    for i, t in enumerate(data["targets"]):
+        if not isinstance(t, dict):
+            raise RecipeError(f"{where}: targets[{i}] must be a mapping")
+        unknown = set(t) - {"id", "text", "notes"}
+        if unknown:
+            raise RecipeError(f"{where}: targets[{i}]: unknown keys {sorted(unknown)}")
+        tid, text = str(t.get("id") or "").strip(), str(t.get("text") or "").strip()
+        if not tid or not text:
+            raise RecipeError(f"{where}: targets[{i}] needs 'id' and 'text'")
+        if any(ch in tid for ch in "[]\n"):
+            raise RecipeError(f"{where}: targets[{i}]: id must not contain brackets or newlines")
+        targets.append(Target(tid, text, str(t.get("notes") or "").strip()))
+    ids = [t.id for t in targets]
+    if len(set(ids)) != len(ids):
+        raise RecipeError(f"{where}: target ids must be unique")
+    return targets
+
+
+def load_truth(path: str | Path) -> list[Target]:
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+    except OSError as e:
+        raise RecipeError(f"cannot read truth file {path}: {e}") from None
+    except yaml.YAMLError as e:
+        raise RecipeError(f"truth file {path}: {e}") from None
+    return parse_truth(data, str(path))
+
+
+def match_judges(recipe: Recipe) -> list[ModelSpec]:
+    """The matcher judges: the first candidate model of each family, ``match.judges`` of them."""
+    out: list[ModelSpec] = []
+    for m in recipe.pick(recipe.match.models):
+        if m.family not in {j.family for j in out}:
+            out.append(m)
+    return out[: recipe.match.judges]
+
+
+def attach_truth(recipe: Recipe, path: str | Path) -> Recipe:
+    """Load a truth file into ``recipe`` and check that the match stage can judge it."""
+    p = Path(path).expanduser()
+    recipe.targets = load_truth(p)
+    recipe.truth_path = str(p.resolve())
+    st = recipe.match
+    if st.enabled:
+        if st.judges < 2:
+            raise RecipeError("stages.match: judges must be at least 2 (from different families)")
+        found = len(match_judges(recipe))
+        if found < st.judges:
+            raise RecipeError(
+                f"stages.match: {st.judges} judges from different families needed, "
+                f"but the candidate models cover only {found} famil{'y' if found == 1 else 'ies'}"
+            )
+        if st.batch_size < 1:
+            raise RecipeError("stages.match: batch_size must be at least 1")
+    return recipe
+
+
+def parse_recipe(data: dict[str, Any], require_angles: bool = True, base_dir: str | Path | None = None) -> Recipe:
     """Validate a recipe mapping.
 
     With ``require_angles=False`` the angles may be empty; the run then asks
-    the first model to propose them before the spread.
+    the first model to propose them before the spread. A relative ``truth``
+    path is resolved against ``base_dir`` (the recipe's directory).
     """
     if not isinstance(data, dict):
         raise RecipeError("recipe must be a mapping")
@@ -186,10 +281,10 @@ def parse_recipe(data: dict[str, Any], require_angles: bool = True) -> Recipe:
         raise RecipeError("model names must be unique")
 
     stages = data.get("stages") or {}
-    unknown = set(stages) - {"spread", "cross", "judge", "cluster", "merge"}
+    unknown = set(stages) - {"spread", "cross", "judge", "cluster", "merge", "match"}
     if unknown:
         raise RecipeError(f"stages: unknown {sorted(unknown)}")
-    known_top = {"task", "angles", "models", "name", "context", "stages", "budget", "log_prompts", "seed"}
+    known_top = {"task", "angles", "models", "name", "context", "stages", "budget", "log_prompts", "seed", "truth"}
     unknown = set(data) - known_top
     if unknown:
         raise RecipeError(f"unknown top-level keys {sorted(unknown)}")
@@ -205,20 +300,32 @@ def parse_recipe(data: dict[str, Any], require_angles: bool = True) -> Recipe:
         judge=_build(StageJudge, stages.get("judge"), "stages.judge"),
         cluster=_build(StageCluster, stages.get("cluster"), "stages.cluster"),
         merge=_build(StageMerge, stages.get("merge"), "stages.merge"),
+        match=_build(StageMatch, stages.get("match"), "stages.match"),
         budget=_build(Budget, data.get("budget"), "budget"),
         log_prompts=bool(data.get("log_prompts", True)),
         seed=int(data.get("seed", 0)),
     )
     # Validate model references early, so a typo fails before any money is spent.
-    for stage in (recipe.spread, recipe.cross, recipe.judge):
+    for stage in (recipe.spread, recipe.cross, recipe.judge, recipe.match):
         recipe.pick(stage.models)
     for stage in (recipe.cluster, recipe.merge):
         if stage.model:
             recipe.model(stage.model)
+    truth = data.get("truth")
+    if truth:
+        if not isinstance(truth, str):
+            raise RecipeError("truth must be a path to a truth YAML file")
+        p = Path(truth).expanduser()
+        if not p.is_absolute() and base_dir is not None:
+            p = Path(base_dir) / p
+        attach_truth(recipe, p)
     return recipe
 
 
-def load_recipe(path: str | Path) -> Recipe:
+def load_recipe(path: str | Path, truth: str | Path | None = None) -> Recipe:
+    """Load a recipe file. ``truth`` (e.g. from ``--truth``) overrides the recipe's ``truth:`` key."""
     with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
-    return parse_recipe(data)
+    if truth and isinstance(data, dict):
+        data = {**data, "truth": str(Path(truth).expanduser().resolve())}
+    return parse_recipe(data, base_dir=Path(path).parent)
