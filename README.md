@@ -131,6 +131,31 @@ A run takes minutes, so the tools don't block:
 
 Runs land in `--runs-dir` like any other run, so `zergrush report` works on them too.
 
+## MCPL (push and wake)
+
+With plain MCP the agent has to remember to poll, and a result that lands while it is idle waits until someone asks. [connectors/mcpl](connectors/mcpl) is an MCPL server that serves the same four tools and pushes each run's result back to the agent that started it, as a message on a `zerg:runs` channel:
+
+- when a run starts, a short note tagged `chat:ambient`, which doesn't wake anyone;
+- when it ends (done, stopped by budget, or failed), the status, the task, cost and calls, the top five clusters, the start of the final answer and the `run_id` for `zerg_result`, tagged `chat:addressed` and `surface:turn`, with `{runId, status, cost, ideas, clusters}` as metadata.
+
+Each run's end is pushed exactly once. If the host can't take it at that moment, it waits and goes out as soon as the host can; an end that never got out before the connector stopped goes out the next time it starts on the same runs directory.
+
+It runs one `zergrush mcp` child and passes the tools through, so the runs live inside the connector: they carry on while the agent is idle and stop when the connector stops.
+
+```sh
+cd connectors/mcpl && npm install && npm run build
+ZERGRUSH_RUNS_DIR=~/zerg-runs ZERGRUSH_MODELS=~/zerg/models.yaml node dist/src/index.js --stdio
+```
+
+- `ZERGRUSH_BIN`: the zergrush executable (default `zergrush` on `PATH`)
+- `ZERGRUSH_RUNS_DIR`: runs directory (default `~/zerg-runs`)
+- `ZERGRUSH_MODELS`: the models file
+- `ZERGRUSH_DRY_RUN=1`: fake provider for every model, offline
+
+API keys pass through the environment to zergrush untouched. Without an MCPL host it works as a plain MCP server and the agent polls as usual.
+
+Hosts should wake the agent on `chat:addressed` (connectome does by default).
+
 ## License
 
 MIT
