@@ -116,3 +116,65 @@ def parse_angles(text: str) -> list[str]:
         if m:
             out.append(m.group(1))
     return out
+
+
+_LEVEL_WORDS = {
+    "full": "full", "yes": "full", "1": "full", "1.0": "full", "match": "full", "same": "full",
+    "partial": "partial", "part": "partial", "0.5": "partial", "half": "partial",
+}
+
+
+def match_level(value: Any) -> str:
+    """One matcher verdict as ``full``, ``partial`` or ``none``."""
+    if isinstance(value, bool):
+        return "full" if value else "none"
+    if isinstance(value, (int, float)):
+        return "full" if value >= 1 else "partial" if value > 0 else "none"
+    if isinstance(value, dict):
+        value = value.get("level") or value.get("match") or value.get("verdict") or ""
+    return _LEVEL_WORDS.get(str(value).strip().lower(), "none")
+
+
+def parse_matches(text: str, idea_ids: set[str], target_ids: set[str]) -> dict[str, dict[str, str]] | None:
+    """Matcher verdicts as ``{idea_id: {target_id: level}}``, only non-``none`` levels kept.
+
+    Accepts ``{"matches": [{"id": "I3", "targets": {"T1": "full"}}]}``, the same with
+    targets as a list of ``{"id"/"target", "level"/"match"}``, or a flat list of
+    ``{"idea", "target", "match"}``. Returns None when no JSON could be read at all,
+    so a garbled answer counts as a failed batch rather than as "no matches".
+    """
+    obj = extract_json(text)
+    items = _as_list(obj, "matches")
+    if items is None:
+        return None
+    out: dict[str, dict[str, str]] = {}
+
+    def put(iid: Any, tid: Any, value: Any) -> None:
+        iid, tid = str(iid).strip(), str(tid).strip()
+        if iid in idea_ids and tid in target_ids:
+            lvl = match_level(value)
+            if lvl != "none":
+                out.setdefault(iid, {})[tid] = lvl
+
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        iid = it.get("id") or it.get("idea")
+        if iid is None:
+            continue
+        if "target" in it:  # flat form
+            put(iid, it["target"], it.get("match", it.get("level", it.get("verdict"))))
+            continue
+        targets = it.get("targets")
+        if isinstance(targets, dict):
+            for tid, v in targets.items():
+                put(iid, tid, v)
+        elif isinstance(targets, list):
+            for t in targets:
+                if isinstance(t, dict):
+                    put(iid, t.get("id") or t.get("target"), t.get("level", t.get("match", t.get("verdict"))))
+        else:  # {"id": "I3", "T1": "full", ...}
+            for k, v in it.items():
+                if k not in ("id", "idea"):
+                    put(iid, k, v)
+    return out
