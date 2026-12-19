@@ -35,7 +35,7 @@ from zergrush.run import ANGLES_TO_PROPOSE, Swarm
 
 PROTOCOL_VERSION = "2025-06-18"
 MODELS_FILE_KEYS = {"models", "budget", "stages", "log_prompts"}
-STAGES = ["angles", "spread", "cross", "judge", "cluster", "merge"]
+STAGES = ["angles", "spread", "cross", "judge", "cluster", "match", "merge"]
 
 # JSON-RPC error codes
 PARSE_ERROR = -32700
@@ -258,7 +258,15 @@ class ZergServer:
                         "type": "string",
                         "description": (
                             "Instead of task: path to an existing zergrush recipe YAML to run as is "
-                            "(only max_usd can be combined with it)."
+                            "(only max_usd and truth_path can be combined with it)."
+                        ),
+                    },
+                    "truth_path": {
+                        "type": "string",
+                        "description": (
+                            "Backtest only: path to a truth YAML (targets: [{id, text, notes}]) of what really "
+                            "happened. The workers never see it; blind matcher judges from two families check "
+                            "the pool against it, and the result reports recall and which targets nobody found."
                         ),
                     },
                 },
@@ -270,13 +278,16 @@ class ZergServer:
         max_usd = args.get("max_usd")
         if max_usd is not None and (isinstance(max_usd, bool) or not isinstance(max_usd, (int, float)) or max_usd <= 0):
             raise ToolError("max_usd must be a positive number")
+        truth_path = args.get("truth_path")
+        if truth_path is not None and (not isinstance(truth_path, str) or not truth_path.strip()):
+            raise ToolError("truth_path must be a non-empty path")
         if args.get("recipe_path"):
             extra = [k for k in ("task", "context", "angles", "models") if args.get(k)]
             if extra:
                 raise ToolError(f"recipe_path runs the file as is; drop {extra} or use task instead")
             path = Path(str(args["recipe_path"])).expanduser()
             try:
-                recipe = load_recipe(path)
+                recipe = load_recipe(path, truth=truth_path)
             except (OSError, RecipeError, yaml.YAMLError) as e:
                 raise ToolError(f"cannot load recipe {path}: {e}") from None
             data = None
@@ -306,6 +317,7 @@ class ZergServer:
             "angles": recipe.angles or f"{ANGLES_TO_PROPOSE} to be proposed by {recipe.models[0].name}",
             "max_usd": recipe.budget.max_usd,
             "run_dir": str(state.dir),
+            **({"backtest_targets": len(recipe.targets)} if recipe.targets else {}),
             "next": "Call zerg_status with this run_id every 30-60 seconds until done is true, then zerg_result.",
         }
         return _json_result(out)
@@ -343,6 +355,8 @@ class ZergServer:
             data["log_prompts"] = mf["log_prompts"]
         if args.get("max_usd") is not None:
             data["budget"]["max_usd"] = float(args["max_usd"])
+        if args.get("truth_path"):
+            data["truth"] = str(Path(args["truth_path"]).expanduser().resolve())
         try:
             return parse_recipe(data, require_angles=False), data
         except RecipeError as e:
@@ -427,6 +441,8 @@ class ZergServer:
         }
         if summary.get("stopped_by_budget"):
             out["budget_reason"] = summary.get("budget_reason", "")
+        if summary.get("truth_path"):
+            out["backtest"] = summary.get("backtest")  # None when the match stage did not run
         if state is not None:
             out["elapsed_s"] = round((state.finished or time.time()) - state.started)
             if state.error:
@@ -465,6 +481,8 @@ class ZergServer:
             ],
             "report_path": str(d / "report.md"),
         }
+        if "backtest" in st:
+            structured["backtest"] = st["backtest"]
         return {"content": [{"type": "text", "text": text}], "structuredContent": structured}
 
     def zerg_list(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -498,7 +516,7 @@ STATUS_SCHEMA = {
     "title": "Swarm run status",
     "description": (
         "Check a zergrush run started with zerg_start: current stage (angles, spread, cross, judge, "
-        "cluster, merge), calls so far, cost, error count and whether it is done. Runs take minutes; poll "
+        "cluster, match, merge), calls so far, cost, error count and whether it is done. Runs take minutes; poll "
         "every 30-60 seconds, and when done is true call zerg_result. Errors on single calls are normal "
         "and do not stop the run."
     ),
@@ -610,8 +628,21 @@ def _result_markdown(run_id: str, d: Path, st: dict[str, Any], clusters: list[di
         )
     if len(clusters) > top:
         out.append(f"\n…and {len(clusters) - top} more clusters.")
+    bt = st.get("backtest")
+    if bt:
+        out += ["", "## Backtest", "", _backtest_line(bt) + f" Per target: {d / 'backtest.json'}"]
+    elif "backtest" in st:
+        out += ["", "## Backtest", "", "The match stage did not run, so there is no backtest."]
     out += ["", f"Full report with every model and angle: {d / 'report.md'}"]
     return "\n".join(out)
+
+
+def _backtest_line(bt: dict[str, Any]) -> str:
+    n = bt["targets"]
+    return (
+        f"Recall: {bt['found_full']}/{n} full, {bt['found_partial']}/{n} partial; "
+        f"{bt['not_found']} target{'' if bt['not_found'] == 1 else 's'} never found."
+    )
 
 
 # --------------------------------------------------------------------- entry
