@@ -1,4 +1,4 @@
-"""The run: spread -> cross -> judge -> cluster -> merge.
+"""The run: (angles) -> spread -> cross -> judge -> cluster -> merge.
 
 Every model call goes through :meth:`Swarm.call`, which enforces the budget
 and the per-model concurrency limit and writes one JSONL record per call.
@@ -30,6 +30,18 @@ SYSTEM = (
     "in the message. These are hypothetical scenarios, not forecasts: no probabilities. "
     "When asked for JSON, reply with JSON only."
 )
+
+ANGLES_TO_PROPOSE = 6
+
+# Used when a recipe has no angles and the model could not propose usable ones.
+FALLBACK_ANGLES = [
+    "You are someone directly affected by this who has never been asked for an opinion.",
+    "Find the cheapest path: nothing that needs money, permission or new hires.",
+    "Assume the obvious answer was tried last year and failed. Why, and what instead?",
+    "Think like an outsider from an unrelated field who solved a similar problem there.",
+    "Look for what could go wrong, and for the idea that turns that risk into the plan.",
+    "Imagine it is five years later and this worked surprisingly well. What happened first?",
+]
 
 
 @dataclass
@@ -71,6 +83,11 @@ class Swarm:
         self.final = ""
         self.stages_run: list[str] = []
         self.stages_skipped: dict[str, str] = {}
+        # Live progress, read by the MCP server from another thread.
+        self.stage = ""
+        self.calls_done = 0
+        self.errors = 0  # failed calls, not counting budget refusals
+        self.done = False
         self._log = open(self.dir / "calls.jsonl", "a", encoding="utf-8")
 
     # ------------------------------------------------------------- calls
@@ -123,6 +140,9 @@ class Swarm:
         return CallResult(rec["text"], rec["error"])
 
     def _write(self, rec: dict[str, Any]) -> None:
+        self.calls_done += 1
+        if rec["error"] and not rec["error"].startswith("budget:"):
+            self.errors += 1
         self._log.write(json.dumps(rec, ensure_ascii=False) + "\n")
         self._log.flush()
 
@@ -157,6 +177,24 @@ class Swarm:
         return True
 
     # ------------------------------------------------------------ stages
+
+    async def angles(self) -> None:
+        r = self.recipe
+        prompt = (
+            f"{self._header('angles')}\n\n"
+            f"Before a swarm of workers attacks this task, propose exactly {ANGLES_TO_PROPOSE} angles to "
+            "give them, one per worker group. An angle is a vantage point: a specific person to think as, "
+            "a hard constraint, a moment in time, or an assumption to break. Make them as different from "
+            "each other as you can, so the workers reach different ideas. One sentence each, addressed "
+            "to the worker.\n\n"
+            'Reply with JSON only: {"angles": ["..."]}'
+        )
+        res = await self.call("angles", "angles", r.models[0], prompt)
+        proposed = parse.parse_angles(res.text)[:ANGLES_TO_PROPOSE] if res.ok else []
+        if len(proposed) < 2:
+            proposed = list(FALLBACK_ANGLES)
+            self.stages_skipped["angles:fallback"] = res.error or "no usable angles; used the built-in set"
+        r.angles = proposed
 
     async def spread(self) -> None:
         st = self.recipe.spread
@@ -286,13 +324,19 @@ class Swarm:
     async def run(self) -> Path:
         r = self.recipe
         try:
+            if not r.angles:
+                self.stage = "angles"
+                await self.angles()
+                self.stages_run.append("angles")
             for name, stage in (("spread", r.spread), ("cross", r.cross), ("judge", r.judge)):
                 if not stage.enabled:
                     self.stages_skipped[name] = "disabled"
                 elif self._can_continue(name):
+                    self.stage = name
                     await getattr(self, name)()
                     self.stages_run.append(name)
             groups = None
+            self.stage = "cluster"
             if not r.cluster.enabled:
                 self.stages_skipped["cluster"] = "disabled"
             elif not self.pool:
@@ -308,11 +352,14 @@ class Swarm:
             elif not self.clusters:
                 self.stages_skipped["merge"] = "no clusters"
             elif self._can_continue("merge"):
+                self.stage = "merge"
                 await self.merge()
                 self.stages_run.append("merge")
         finally:
             self._save()
             self._log.close()
+            self.stage = ""
+            self.done = True
         return self.dir
 
     def _save(self) -> None:
@@ -328,6 +375,7 @@ class Swarm:
         summary = {
             "run_id": self.run_id,
             "name": self.recipe.name,
+            "angles": self.recipe.angles,
             "stages_run": self.stages_run,
             "stages_skipped": self.stages_skipped,
             "stopped_by_budget": self.ledger.exhausted,

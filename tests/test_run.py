@@ -153,3 +153,25 @@ def test_cross_ideas_inherit_source_angles(recipe_dict, tmp_path):
     for p in pool.values():
         if p["stage"] == "cross":
             assert set(p["angles"]) == {a for s in p["sources"] for a in pool[s]["angles"]}
+
+
+def test_angles_are_proposed_when_missing(recipe_dict, tmp_path):
+    del recipe_dict["angles"]
+    recipe = parse_recipe(recipe_dict, require_angles=False)
+    d = asyncio.run(run_recipe(recipe, tmp_path))
+    calls = read_jsonl(d / "calls.jsonl")
+    assert calls[0]["stage"] == "angles" and calls[0]["model"] == "m-claude"
+    summary = json.loads((d / "summary.json").read_text())
+    assert summary["stages_run"][:2] == ["angles", "spread"]
+    assert len(summary["angles"]) == 6 and "angles:fallback" not in summary["stages_skipped"]
+    assert [c["stage"] for c in calls].count("spread") == 6 * 3
+
+
+def test_angles_fall_back_when_the_model_fails(recipe_dict, tmp_path):
+    del recipe_dict["angles"]
+    recipe = parse_recipe(recipe_dict, require_angles=False)
+    d = asyncio.run(run_recipe(recipe, tmp_path, Router(fake=FakeProvider(fail_models={"m-claude"}))))
+    summary = json.loads((d / "summary.json").read_text())
+    assert "angles:fallback" in summary["stages_skipped"]
+    assert len(summary["angles"]) == 6
+    assert summary["ideas"] > 0

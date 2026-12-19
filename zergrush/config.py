@@ -158,12 +158,18 @@ def _build(cls, data: Any, where: str):
         raise RecipeError(f"{where}: {e}") from None
 
 
-def parse_recipe(data: dict[str, Any]) -> Recipe:
+def parse_recipe(data: dict[str, Any], require_angles: bool = True) -> Recipe:
+    """Validate a recipe mapping.
+
+    With ``require_angles=False`` the angles may be empty; the run then asks
+    the first model to propose them before the spread.
+    """
     if not isinstance(data, dict):
         raise RecipeError("recipe must be a mapping")
-    for key in ("task", "angles", "models"):
+    for key in ("task", "angles", "models") if require_angles else ("task", "models"):
         if not data.get(key):
             raise RecipeError(f"recipe needs a non-empty {key!r}")
+    data = {**data, "angles": data.get("angles") or []}
     if not isinstance(data["angles"], list) or not all(isinstance(a, str) for a in data["angles"]):
         raise RecipeError("angles must be a list of strings")
 

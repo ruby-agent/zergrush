@@ -1,4 +1,4 @@
-from zergrush.parse import extract_json, parse_clusters, parse_ideas, parse_scores
+from zergrush.parse import extract_json, parse_angles, parse_clusters, parse_ideas, parse_scores
 
 
 def test_extract_json_plain_fenced_and_wrapped():
@@ -35,3 +35,10 @@ def test_parse_scores_clamps_and_skips_bad():
 def test_parse_clusters():
     c = parse_clusters('{"clusters": [{"id": "C1", "title": "t", "members": ["I1", "I2"]}, {"ids": "I3, I4"}]}')
     assert c == [{"title": "t", "members": ["I1", "I2"]}, {"title": "", "members": ["I3", "I4"]}]
+
+
+def test_parse_angles_shapes():
+    assert parse_angles('{"angles": ["a", {"angle": "b"}, " ", 3]}') == ["a", "b"]
+    assert parse_angles('["x", "y"]') == ["x", "y"]
+    assert parse_angles("Here:\n1. first\n2. second") == ["first", "second"]
+    assert parse_angles("nothing") == []

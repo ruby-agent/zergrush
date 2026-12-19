@@ -280,6 +280,9 @@ class FakeProvider:
                 groups.setdefault(theme, []).append(iid)
             clusters = [{"id": f"C{k + 1}", "title": t, "members": m} for k, (t, m) in enumerate(groups.items())]
             text = json.dumps({"clusters": clusters})
+        elif "STAGE: angles" in prompt:
+            n = _int_after(prompt, "exactly", 6)
+            text = json.dumps({"angles": [f"vantage {k + 1} seen by {spec.family}" for k in range(n)]})
         elif "STAGE: merge" in prompt:
             cids = re.findall(r"\[(C\d+)\]", prompt)
             text = "Final answer (fake). Strongest themes: " + ", ".join(f"[{c}]" for c in cids[:3])

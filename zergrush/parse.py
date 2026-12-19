@@ -98,3 +98,21 @@ def parse_clusters(text: str) -> list[dict[str, Any]]:
             members = _IDEA_ID.findall(members)
         out.append({"title": str(it.get("title") or it.get("name") or ""), "members": [str(m) for m in members]})
     return out
+
+
+def parse_angles(text: str) -> list[str]:
+    """Angles as a list of non-empty strings."""
+    items = _as_list(extract_json(text), "angles")
+    out: list[str] = []
+    for it in items or []:
+        if isinstance(it, dict):
+            it = it.get("angle") or it.get("text") or ""
+        if isinstance(it, str) and it.strip():
+            out.append(it.strip())
+    if out:
+        return out
+    for line in (text or "").splitlines():
+        m = _LIST_ITEM.match(line)
+        if m:
+            out.append(m.group(1))
+    return out

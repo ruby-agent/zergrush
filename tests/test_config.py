@@ -60,3 +60,10 @@ def test_validation_errors(recipe_dict, mutate, msg):
 def test_stage_can_be_disabled(recipe_dict):
     recipe_dict["stages"]["cross"] = False
     assert parse_recipe(recipe_dict).cross.enabled is False
+
+
+def test_angles_optional_only_when_asked(recipe_dict):
+    del recipe_dict["angles"]
+    with pytest.raises(RecipeError, match="angles"):
+        parse_recipe(recipe_dict)
+    assert parse_recipe(recipe_dict, require_angles=False).angles == []
