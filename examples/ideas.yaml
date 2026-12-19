@@ -1,0 +1,83 @@
+# A generic idea swarm. Run offline first:
+#   zergrush run examples/ideas.yaml --out runs/ --dry-run
+# then for real (set the API keys named in key_env):
+#   zergrush run examples/ideas.yaml --out runs/
+name: library-ideas
+
+task: |
+  A small public library in a town of 20,000 people wants more teenagers to use it
+  after school. Find initiatives that someone in the town might start on their own,
+  without being asked, that would bring teenagers in.
+
+context: |
+  - Opening hours: 10:00-18:00 on weekdays, closed on Sundays.
+  - Two staff members and about ten regular volunteers, mostly retired.
+  - A meeting room with 12 chairs and a projector, booked twice a month.
+  - Fast Wi-Fi; the nearest café with Wi-Fi closes at 17:00.
+  - The secondary school is a 10-minute walk away and ends at 15:30.
+
+angles:
+  - "You are a 15-year-old who has never been inside the library."
+  - "You are the retired volunteer who has run the chess club for ten years."
+  - "Find the cheapest path: nothing that costs more than a few euros."
+  - "Assume something everyone in town quietly resents and nobody talks about."
+  - "Think like an air traffic controller: flows, slots and handovers."
+  - "It is ten days before the winter holidays."
+
+models:
+  # Anthropic Messages API
+  - name: claude-sonnet
+    family: claude
+    api: anthropic
+    model: claude-sonnet-5-5
+    key_env: ANTHROPIC_API_KEY
+    price_in: 2.0
+    price_out: 10.0
+    max_tokens: 1500
+  - name: claude-haiku
+    family: claude
+    api: anthropic
+    model: claude-haiku-5-5
+    key_env: ANTHROPIC_API_KEY
+    price_in: 0.10
+    price_out: 0.50
+    max_tokens: 1500
+  # OpenAI Responses API (fill in the model id you use)
+  - name: gpt
+    family: gpt
+    api: openai-responses
+    model: gpt-5-mini
+    key_env: OPENAI_API_KEY
+    price_in: 0.25
+    price_out: 2.0
+    max_tokens: 1500
+  # Any OpenAI-compatible chat/completions endpoint, e.g. OpenRouter or a local router
+  - name: deepseek
+    family: deepseek
+    api: openai-chat
+    model: deepseek/deepseek-chat
+    base_url: https://openrouter.ai/api/v1
+    key_env: OPENROUTER_API_KEY
+    price_in: 0.30
+    price_out: 1.20
+    max_tokens: 1500
+
+stages:
+  spread:
+    teams: 1            # repeats of the angles x models grid
+    ideas_per_call: 3
+  cross:
+    workers: 4          # each sees the whole pool
+    combos: 5
+  judge:
+    critics_per_idea: 2 # always from a different family than the author
+    batch_size: 25
+  cluster:
+    model: claude-sonnet
+  merge:
+    model: claude-sonnet
+    top_k: 10
+
+budget:
+  max_usd: 1.00
+  max_concurrency: 4    # per model; a model can override with max_concurrency
